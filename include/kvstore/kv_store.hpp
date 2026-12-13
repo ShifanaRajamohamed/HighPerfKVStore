@@ -1,6 +1,10 @@
 #pragma once
 
+#include "kvstore/wal.hpp"
+
 #include <cstddef>
+#include <filesystem>
+#include <memory>
 #include <optional>
 #include <shared_mutex>
 #include <string>
@@ -9,21 +13,42 @@
 namespace kvstore {
 
 /**
- * @brief Thread-safe in-memory key-value storage engine (Milestone 1).
+ * @brief Thread-safe, WAL-backed persistent key-value storage engine.
  *
- * Provides basic PUT, GET, DELETE, and SIZE operations backed by
- * std::unordered_map. Uses std::shared_mutex to allow concurrent readers
- * while serializing writers.
+ * Provides PUT, GET, DELETE, and SIZE operations backed by std::unordered_map,
+ * with optional Write-Ahead Logging (WAL) for crash-safe persistence across restarts.
+ *
+ * Write Ordering:
+ * 1. Validate key/value constraints.
+ * 2. Append operation to WAL and flush to disk (`FlushFileBuffers` / `fsync`).
+ * 3. Update `data_` only after WAL persistence succeeds.
  *
  * Synchronization & Lock-Ordering Policy:
- * - Milestone 1 uses a single shared_mutex (`mutex_`) guarding `data_`.
+ * - `mutex_` protects `data_` and serializes writes across WAL + memory updates so
+ *   on-disk WAL sequence order matches in-memory state transitions.
  * - Read operations (`Get`, `Size`) acquire `std::shared_lock`.
  * - Mutating operations (`Put`, `Delete`) acquire `std::unique_lock`.
- * - No callbacks or external operations are invoked while holding `mutex_`.
+ * - Lock order is always `KVStore::mutex_` -> `IWriteAheadLog` internal mutex.
  */
 class KVStore {
 public:
+    /**
+     * @brief Constructs an in-memory-only KVStore without WAL persistence.
+     */
     KVStore() = default;
+
+    /**
+     * @brief Constructs a persistent KVStore backed by a binary WAL file at `walPath`.
+     *        Automatically recovers existing valid records on startup.
+     */
+    explicit KVStore(std::filesystem::path walPath);
+
+    /**
+     * @brief Constructs a KVStore using a custom WAL implementation (e.g. for testing).
+     *        If non-null, runs recovery on construction.
+     */
+    explicit KVStore(std::unique_ptr<IWriteAheadLog> wal);
+
     ~KVStore() = default;
 
     KVStore(const KVStore&) = delete;
@@ -58,9 +83,17 @@ public:
      */
     std::size_t Size() const;
 
+    bool HasWal() const noexcept { return wal_ != nullptr; }
+    const RecoveryStats& LastRecoveryStats() const noexcept { return recoveryStats_; }
+
 private:
+    void InitializeFromWal();
+    static void ValidateKeyValue(const std::string& key, const std::string& value);
+
     mutable std::shared_mutex mutex_;
     std::unordered_map<std::string, std::string> data_;
+    std::unique_ptr<IWriteAheadLog> wal_;
+    RecoveryStats recoveryStats_{};
 };
 
 }  // namespace kvstore
