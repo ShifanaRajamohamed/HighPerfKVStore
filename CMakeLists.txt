@@ -8,13 +8,21 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(KVSTORE_BUILD_TESTS "Build GoogleTest unit tests" ON)
 
+find_package(Threads REQUIRED)
+
 add_library(kvstore STATIC
     src/kv_store.cpp
+    src/wal.cpp
 )
 
 target_include_directories(kvstore
     PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/include
+)
+
+target_link_libraries(kvstore
+    PUBLIC
+        Threads::Threads
 )
 
 if(MSVC)
@@ -45,16 +53,24 @@ if(KVSTORE_BUILD_TESTS)
     if(NOT GTest_FOUND)
         include(FetchContent)
         set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
-        FetchContent_Declare(
-            googletest
-            URL https://github.com/google/googletest/archive/refs/tags/v1.14.0.zip
-            DOWNLOAD_EXTRACT_TIMESTAMP TRUE
-        )
+        if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/googletest-1.14.0/CMakeLists.txt")
+            FetchContent_Declare(
+                googletest
+                SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/googletest-1.14.0"
+            )
+        else()
+            FetchContent_Declare(
+                googletest
+                URL https://github.com/google/googletest/archive/refs/tags/v1.14.0.zip
+                DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+            )
+        endif()
         FetchContent_MakeAvailable(googletest)
     endif()
 
     add_executable(kvstore_tests
         tests/kv_store_test.cpp
+        tests/wal_test.cpp
     )
 
     target_link_libraries(kvstore_tests
