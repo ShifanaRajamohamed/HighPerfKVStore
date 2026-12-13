@@ -1,0 +1,28 @@
+﻿# Build directories
+build/
+cmake-build-*/
+out/
+
+# Downloaded dependencies
+third_party/
+
+# Visual Studio files
+.vs/
+*.sln
+*.vcxproj*
+*.user
+
+# Compiled files
+*.exe
+*.dll
+*.lib
+*.obj
+*.pdb
+
+# Runtime data (keep folder placeholder)
+data/*
+!data/.gitkeep
+
+# Keep benchmark folder placeholder
+benchmarks/*
+!benchmarks/.gitkeep
