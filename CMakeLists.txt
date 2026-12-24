@@ -12,6 +12,7 @@ find_package(Threads REQUIRED)
 
 add_library(kvstore STATIC
     src/kv_store.cpp
+    src/lru_cache.cpp
     src/wal.cpp
 )
 
@@ -70,6 +71,7 @@ if(KVSTORE_BUILD_TESTS)
 
     add_executable(kvstore_tests
         tests/kv_store_test.cpp
+        tests/lru_cache_test.cpp
         tests/wal_test.cpp
     )
 
