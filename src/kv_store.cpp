@@ -25,7 +25,7 @@ KVStore::KVStore(std::unique_ptr<IWriteAheadLog> wal, std::size_t cacheCapacity)
 }
 
 void KVStore::InitializeFromWal() {
-    std::unique_lock<std::shared_mutex> lock(mutex_);
+    std::unique_lock<detail::FairSharedMutex> lock(mutex_);
     std::unordered_map<std::string, std::string> recoveredData;
 
     const RecoveryStats stats =
@@ -54,7 +54,7 @@ void KVStore::ValidateKeyValue(const std::string& key, const std::string& value)
 bool KVStore::Put(const std::string& key, const std::string& value) {
     ValidateKeyValue(key, value);
 
-    std::unique_lock<std::shared_mutex> lock(mutex_);
+    std::unique_lock<detail::FairSharedMutex> lock(mutex_);
     if (wal_ != nullptr) {
         wal_->AppendPut(key, value);
     }
@@ -74,7 +74,7 @@ bool KVStore::Put(const std::string& key, const std::string& value) {
 }
 
 std::optional<std::string> KVStore::Get(const std::string& key) const {
-    std::shared_lock<std::shared_mutex> lock(mutex_);
+    std::shared_lock<detail::FairSharedMutex> lock(mutex_);
     if (auto cached = cache_.Get(key); cached.has_value()) {
         return cached;
     }
@@ -97,7 +97,7 @@ bool KVStore::Delete(const std::string& key) {
         throw std::invalid_argument("Key length exceeds maximum allowed size");
     }
 
-    std::unique_lock<std::shared_mutex> lock(mutex_);
+    std::unique_lock<detail::FairSharedMutex> lock(mutex_);
     const auto it = data_.find(key);
     if (it == data_.end()) {
         return false;
@@ -113,7 +113,7 @@ bool KVStore::Delete(const std::string& key) {
 }
 
 std::size_t KVStore::Size() const {
-    std::shared_lock<std::shared_mutex> lock(mutex_);
+    std::shared_lock<detail::FairSharedMutex> lock(mutex_);
     return data_.size();
 }
 
@@ -126,12 +126,12 @@ std::size_t KVStore::CacheCapacity() const {
 }
 
 bool KVStore::IsCached(const std::string& key) const {
-    std::shared_lock<std::shared_mutex> lock(mutex_);
+    std::shared_lock<detail::FairSharedMutex> lock(mutex_);
     return cache_.Contains(key);
 }
 
 void KVStore::SetCacheCapacity(std::size_t newCapacity) {
-    std::unique_lock<std::shared_mutex> lock(mutex_);
+    std::unique_lock<detail::FairSharedMutex> lock(mutex_);
     cache_.SetCapacity(newCapacity);
 }
 

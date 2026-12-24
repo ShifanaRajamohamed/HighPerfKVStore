@@ -34,7 +34,8 @@ Not yet implemented (planned for later milestones):
   - `KVStore::Put` validates -> persists & flushes WAL -> updates `data_` -> updates `cache_` (if `cache_.Put` throws, `cache_.Delete(key)` removes any prior entry).
   - `KVStore::Delete` validates -> persists & flushes WAL -> erases from `data_` -> invalidates `cache_`.
   - `KVStore::Get` holds `std::shared_lock<std::shared_mutex>` across cache check, `data_` fallback, and cache population so concurrent writes cannot interleave a stale cache fill.
-- **Deadlock-Free Lock Hierarchy**:
+- **Deadlock-Free, Starvation-Free Lock Hierarchy**:
+  - `KVStore` uses a fair shared/exclusive mutex (`detail::FairSharedMutex`) so continuous readers cannot starve writers on Linux `pthread_rwlock_t` and queued readers receive a turn after writers complete.
   - Lock order is strictly `KVStore::mutex_` -> `{ IWriteAheadLog::mutex_, LRUCache::mutex_ }`.
   - `IWriteAheadLog` and `LRUCache` never acquire `KVStore::mutex_` or each other's mutexes.
 

@@ -3,9 +3,11 @@
 #include "kvstore/lru_cache.hpp"
 #include "kvstore/wal.hpp"
 
+#include <condition_variable>
 #include <cstddef>
 #include <filesystem>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <shared_mutex>
 #include <stdexcept>
@@ -16,6 +18,83 @@
 namespace kvstore {
 
 inline constexpr std::size_t kDefaultCacheCapacity = 1024U;
+
+namespace detail {
+
+/**
+ * @brief Starvation-free shared/exclusive mutex.
+ *
+ * Unlike glibc's default reader-preferred pthread_rwlock_t behind std::shared_mutex,
+ * this lock prevents newly arriving readers from cutting ahead of waiting writers
+ * while granting queued readers a turn after a writer completes.
+ */
+class FairSharedMutex {
+public:
+    FairSharedMutex() = default;
+    ~FairSharedMutex() = default;
+
+    FairSharedMutex(const FairSharedMutex&) = delete;
+    FairSharedMutex& operator=(const FairSharedMutex&) = delete;
+
+    void lock() {
+        std::unique_lock<std::mutex> lock(mtx_);
+        ++waitingWriters_;
+        writersCv_.wait(lock, [this]() {
+            return !activeWriter_ && activeReaders_ == 0 && !readersTurn_;
+        });
+        --waitingWriters_;
+        activeWriter_ = true;
+    }
+
+    void unlock() {
+        std::unique_lock<std::mutex> lock(mtx_);
+        activeWriter_ = false;
+        if (waitingReaders_ > 0) {
+            readersTurn_ = true;
+            readersCv_.notify_all();
+        } else if (waitingWriters_ > 0) {
+            writersCv_.notify_one();
+        }
+    }
+
+    void lock_shared() {
+        std::unique_lock<std::mutex> lock(mtx_);
+        ++waitingReaders_;
+        readersCv_.wait(lock, [this]() {
+            return !activeWriter_ && (readersTurn_ || waitingWriters_ == 0);
+        });
+        --waitingReaders_;
+        ++activeReaders_;
+        if (waitingReaders_ == 0) {
+            readersTurn_ = false;
+        }
+    }
+
+    void unlock_shared() {
+        std::unique_lock<std::mutex> lock(mtx_);
+        --activeReaders_;
+        if (activeReaders_ == 0) {
+            readersTurn_ = false;
+            if (waitingWriters_ > 0) {
+                writersCv_.notify_one();
+            } else if (waitingReaders_ > 0) {
+                readersCv_.notify_all();
+            }
+        }
+    }
+
+private:
+    std::mutex mtx_;
+    std::condition_variable readersCv_;
+    std::condition_variable writersCv_;
+    std::size_t activeReaders_ = 0;
+    std::size_t waitingReaders_ = 0;
+    std::size_t waitingWriters_ = 0;
+    bool activeWriter_ = false;
+    bool readersTurn_ = false;
+};
+
+}  // namespace detail
 
 /**
  * @brief Thread-safe, WAL-backed persistent key-value storage engine with an O(1) LRU cache.
@@ -33,8 +112,8 @@ inline constexpr std::size_t kDefaultCacheCapacity = 1024U;
  * Synchronization & Lock-Ordering Policy:
  * - `mutex_` protects `data_` and serializes writes across WAL, `data_`, and `cache_`
  *   updates so on-disk WAL sequence order matches in-memory and cached state.
- * - Read operations (`Get`, `Size`) acquire `std::shared_lock<std::shared_mutex>`.
- * - Mutating operations (`Put`, `Delete`) acquire `std::unique_lock<std::shared_mutex>`.
+ * - Read operations (`Get`, `Size`, `IsCached`) acquire `std::shared_lock<detail::FairSharedMutex>`.
+ * - Mutating operations (`Put`, `Delete`, `SetCacheCapacity`) acquire `std::unique_lock<detail::FairSharedMutex>`.
  * - Lock order is strictly `KVStore::mutex_` -> { `IWriteAheadLog::mutex_`, `LRUCache::mutex_` }.
  * - `IWriteAheadLog` and `LRUCache` never acquire each other's mutexes or `KVStore::mutex_`.
  */
@@ -134,7 +213,7 @@ private:
     void InitializeFromWal();
     static void ValidateKeyValue(const std::string& key, const std::string& value);
 
-    mutable std::shared_mutex mutex_;
+    mutable detail::FairSharedMutex mutex_;
     std::unordered_map<std::string, std::string> data_;
     mutable LRUCache cache_;
     std::unique_ptr<IWriteAheadLog> wal_;

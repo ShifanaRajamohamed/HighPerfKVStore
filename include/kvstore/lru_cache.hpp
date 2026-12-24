@@ -10,6 +10,8 @@
 
 namespace kvstore {
 
+inline constexpr std::size_t kMaxCacheCapacity = 16U * 1024U * 1024U;
+
 struct CacheStats {
     std::uint64_t hits = 0;
     std::uint64_t misses = 0;
@@ -81,6 +83,7 @@ private:
     };
 
     void EvictLruLocked() noexcept;
+    void ValidateCapacity(std::size_t capacity) const;
 
     mutable std::mutex mutex_;
     std::size_t capacity_;

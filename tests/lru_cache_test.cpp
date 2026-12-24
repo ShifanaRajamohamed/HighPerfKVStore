@@ -174,7 +174,8 @@ TEST(LRUCacheUnitTest, SetCapacityFailurePreservesExistingCacheState) {
     cache.Put("k1", "v1");
     cache.Put("k2", "v2");
 
-    EXPECT_THROW(cache.SetCapacity(std::numeric_limits<std::size_t>::max()), std::exception);
+    EXPECT_THROW(cache.SetCapacity(kMaxCacheCapacity + 1U), std::length_error);
+    EXPECT_THROW(cache.SetCapacity(std::numeric_limits<std::size_t>::max()), std::length_error);
     EXPECT_EQ(cache.Capacity(), 2U);
     EXPECT_EQ(cache.Size(), 2U);
     EXPECT_EQ(cache.Stats().evictions, 0U);
@@ -182,6 +183,8 @@ TEST(LRUCacheUnitTest, SetCapacityFailurePreservesExistingCacheState) {
     EXPECT_TRUE(cache.Contains("k2"));
     EXPECT_EQ(cache.Get("k1"), std::optional<std::string>("v1"));
     EXPECT_EQ(cache.Get("k2"), std::optional<std::string>("v2"));
+
+    EXPECT_THROW({ LRUCache invalidCache(kMaxCacheCapacity + 1U); }, std::length_error);
 }
 
 TEST(LRUCacheUnitTest, ConcurrentCacheAccessIsThreadSafe) {

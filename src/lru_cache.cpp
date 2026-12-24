@@ -1,10 +1,12 @@
 #include "kvstore/lru_cache.hpp"
 
+#include <stdexcept>
 #include <utility>
 
 namespace kvstore {
 
 LRUCache::LRUCache(std::size_t capacity) : capacity_(capacity) {
+    ValidateCapacity(capacity_);
     if (capacity_ > 0U) {
         index_.reserve(capacity_);
     }
@@ -75,6 +77,7 @@ void LRUCache::Clear() {
 
 void LRUCache::SetCapacity(std::size_t newCapacity) {
     std::lock_guard<std::mutex> lock(mutex_);
+    ValidateCapacity(newCapacity);
     if (newCapacity > capacity_ && newCapacity > index_.bucket_count()) {
         index_.reserve(newCapacity);
     }
@@ -106,6 +109,12 @@ void LRUCache::EvictLruLocked() noexcept {
     index_.erase(items_.back().key);
     items_.pop_back();
     ++stats_.evictions;
+}
+
+void LRUCache::ValidateCapacity(std::size_t capacity) const {
+    if (capacity > kMaxCacheCapacity || capacity > index_.max_size()) {
+        throw std::length_error("LRU cache capacity exceeds maximum supported limit");
+    }
 }
 
 }  // namespace kvstore
